@@ -533,6 +533,11 @@ types to `text`, otherwise an error text block.
   which sends the token to any `url_private`.
 - Stops at a maximum size (default 10 MB, as in both bots today) and
   returns an error block.
+- Downloads the 720-pixel thumbnail (`thumb_720`) of an image when Slack
+  has one. It is smaller, and the model sees enough in it.
+- Does not download a file stored outside Slack (`is_external`, for
+  example a Google Doc). It returns a text block that tells the model to
+  ask the user to upload the file to Slack.
 
 ## 10. Lifecycle
 
