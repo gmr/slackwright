@@ -501,7 +501,11 @@ Anthropic-format messages:
 - Files in the bot's own messages are not put in an `assistant` turn,
   because the API accepts image and document blocks only in user
   turns. Ingest replaces them with a short text note.
-- Replaces `<@U123>` with display names (cached).
+- Replaces `<@U123>` with display names (cached). A bot that already
+  has a user cache calls `replies()`, then
+  `to_messages(..., name_of=...)`, so names do not come from
+  `users.info` on each call. `thread()` does not accept `name_of`. If
+  `name_of` raises, the raw user ID is the name.
 - Downloads files and turns them into content blocks.
 - Keeps `bot_message` posts from integrations and webhooks. A post
   without a `user` gets the header `<bot:NAME BOT_ID>`, so it cannot
@@ -531,8 +535,8 @@ types to `text`, otherwise an error text block.
 - Sends the bot token only to Slack file hosts. A request hook checks
   each request and each redirect. This fixes the gap in imbi-slackbot,
   which sends the token to any `url_private`.
-- Stops at a maximum size (default 10 MB, as in both bots today) and
-  returns an error block.
+- Stops at a maximum size (`max_bytes`, default 10 MB) and returns an
+  error block.
 - Downloads the 720-pixel thumbnail (`thumb_720`) of an image when Slack
   has one. It is smaller, and the model sees enough in it.
 - Does not download a file stored outside Slack (`is_external`, for

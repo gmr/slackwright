@@ -489,3 +489,52 @@ class ThreadTestCase(unittest.IsolatedAsyncioTestCase):
             messages[0]['content'],
             '<@U1> [ts=1] hi\n\n<@U1> [ts=2] see this',
         )
+
+
+class ToMessagesTestCase(unittest.IsolatedAsyncioTestCase):
+    async def test_name_of_and_max_bytes(self) -> None:
+        url = 'https://files.slack.com/a.txt'
+        server = FileServer({url: (200, 'text/plain', b'x' * 2048)})
+        asked: list[str] = []
+
+        async def name_of(user_id: str) -> str:
+            asked.append(user_id)
+            return {'U1': 'ann', 'U2': 'bob'}[user_id]
+
+        messages = [
+            {
+                'user': 'U1',
+                'text': 'hi <@U2>',
+                'ts': '1',
+                'files': [{'url_private': url}],
+            }
+        ]
+        async with fake_slack.FakeSlack() as slack:
+            async with server.client() as client:
+                result = await ingest.to_messages(
+                    slack.client,
+                    client,
+                    messages,
+                    'UBOT',
+                    name_of=name_of,
+                    max_bytes=1024,
+                )
+        self.assertEqual(slack.calls, [])
+        self.assertEqual(sorted(asked), ['U1', 'U2'])
+        content = result[0]['content']
+        self.assertTrue(content.startswith('<@ann> [ts=1] hi @bob\n\n'))
+        self.assertIn('larger than the maximum of 1,024 bytes', content)
+
+    async def test_name_of_raises(self) -> None:
+        async def name_of(user_id: str) -> str:
+            if user_id == 'U2':
+                raise KeyError(user_id)
+            return 'ann'
+
+        messages = [{'user': 'U1', 'text': 'hi <@U2>', 'ts': '1'}]
+        async with fake_slack.FakeSlack() as slack:
+            async with httpx.AsyncClient() as client:
+                result = await ingest.to_messages(
+                    slack.client, client, messages, 'UBOT', name_of=name_of
+                )
+        self.assertEqual(result[0]['content'], '<@ann> [ts=1] hi @U2')
