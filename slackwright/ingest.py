@@ -408,10 +408,15 @@ async def to_messages(
         found = await _gather([resolve(i) for i in ids], NAME_CONCURRENCY)
         cache.update(zip(ids, found, strict=True))
     turns: list[tuple[str, list[ContentBlock]]] = []
+    # The API needs a user turn first. The bot's posts before the first
+    # post of someone else (a thread that the bot started) are kept as
+    # bot posts in that user turn.
+    started = False
     for message, author, raw in kept:
         text = (await replace_mentions(slack, raw, cache)).strip()
         files: list[dict[str, typing.Any]] = message.get('files') or []
-        if author == bot_user_id:
+        own = author == bot_user_id
+        if own and started:
             role = 'assistant'
             names = ', '.join(f.get('name') or 'file' for f in files)
             parts = [text, f'[Attached: {names}]' if files else '']
@@ -422,7 +427,8 @@ async def to_messages(
             blocks = await file_blocks(files_client, files, max_bytes)
             if not text and not blocks:
                 continue
-            if message.get('user'):
+            started = started or not own
+            if message.get('user') and not (own or message.get('bot_id')):
                 name = '@' + await display_name(slack, author, cache)
             else:
                 # A webhook sets any username, so a bot must not look
@@ -430,6 +436,7 @@ async def to_messages(
                 bot_name = str(
                     (message.get('bot_profile') or {}).get('name')
                     or message.get('username')
+                    or cache.get(author)
                     or ''
                 )
                 safe = _UNSAFE_NAME_CHARS.sub('', bot_name)[:80]
@@ -442,8 +449,6 @@ async def to_messages(
             turns[-1][1].extend(content)
         else:
             turns.append((role, content))
-    while turns and turns[0][0] == 'assistant':
-        turns.pop(0)
     return [_collapse(role, parts) for role, parts in turns]
 
 
