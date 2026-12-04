@@ -229,18 +229,37 @@ async def file_blocks(
 
     Downloads run at the same time, at most :data:`DOWNLOAD_CONCURRENCY`
     at once, because each file can use up to :data:`MAX_FILE_BYTES` of
-    memory. Files that fail to download are left out.
+    memory. An image uses its 720-pixel thumbnail when Slack has one,
+    because it is smaller and the model sees enough in it. A file that
+    is stored outside Slack (for example, a Google Doc) becomes a note
+    that tells the model to ask for an upload. Files that fail to
+    download are left out.
 
     """
-    urls = [
-        url
-        for item in files
-        if (url := item.get('url_private_download') or item.get('url_private'))
-    ]
     blocks = await _gather(
-        [download(client, url) for url in urls], DOWNLOAD_CONCURRENCY
+        [_file_block(client, item) for item in files], DOWNLOAD_CONCURRENCY
     )
     return [block for block in blocks if block is not None]
+
+
+async def _file_block(
+    client: httpx.AsyncClient, item: dict[str, typing.Any]
+) -> ContentBlock | None:
+    """Return the content block for one file, or ``None``."""
+    if item.get('is_external'):
+        name = item.get('title') or item.get('name') or 'attached file'
+        source = item.get('external_type')
+        stored = f' ({source})' if source else ''
+        return text_block(
+            f'ERROR: The file "{name}" is stored outside Slack{stored}, '
+            'so it cannot be opened. Ask the user to download it and '
+            'upload it to Slack directly (for a Google Doc: File > '
+            'Download > PDF).'
+        )
+    url = item.get('url_private_download') or item.get('url_private')
+    if (item.get('mimetype') or '').startswith('image/'):
+        url = item.get('thumb_720') or url
+    return await download(client, url) if url else None
 
 
 async def display_name(

@@ -154,6 +154,63 @@ class DownloadTestCase(unittest.IsolatedAsyncioTestCase):
             blocks = await ingest.file_blocks(client, files)
         self.assertEqual(blocks, [{'type': 'text', 'text': 'hello'}])
 
+    async def test_file_blocks_uses_image_thumbnail(self) -> None:
+        thumb = 'https://files.slack.com/a_720.png'
+        server = FileServer(
+            {
+                thumb: (200, 'image/png', PNG),
+                'https://files.slack.com/b.pdf': (
+                    200,
+                    'application/pdf',
+                    b'%PDF',
+                ),
+            }
+        )
+        files = [
+            {
+                'mimetype': 'image/png',
+                'thumb_720': thumb,
+                'url_private': 'https://files.slack.com/a.png',
+            },
+            {
+                'mimetype': 'application/pdf',
+                'thumb_720': 'https://files.slack.com/b_720.png',
+                'url_private': 'https://files.slack.com/b.pdf',
+            },
+        ]
+        async with server.client() as client:
+            blocks = await ingest.file_blocks(client, files)
+        self.assertEqual(
+            [block['type'] for block in blocks], ['image', 'document']
+        )
+        self.assertEqual(
+            [str(request.url) for request in server.requests],
+            [thumb, 'https://files.slack.com/b.pdf'],
+        )
+
+    async def test_file_blocks_external_file(self) -> None:
+        server = FileServer({})
+        files = [
+            {
+                'is_external': True,
+                'external_type': 'gdrive',
+                'title': 'Plan',
+                'url_private': 'https://docs.google.com/document/d/1',
+            },
+            {'is_external': True, 'url_private': 'https://evil.example/a'},
+        ]
+        async with server.client() as client:
+            blocks = await ingest.file_blocks(client, files)
+        self.assertEqual(server.requests, [])
+        self.assertIn(
+            'The file "Plan" is stored outside Slack (gdrive)',
+            blocks[0]['text'],
+        )
+        self.assertIn(
+            'The file "attached file" is stored outside Slack, so',
+            blocks[1]['text'],
+        )
+
 
 class MessageTextTestCase(unittest.TestCase):
     def test_blocks(self) -> None:
