@@ -362,11 +362,15 @@ class ThreadTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(user['role'], 'user')
         self.assertEqual(
             [part['type'] for part in user['content']],
-            ['text', 'text', 'image'],
+            ['text', 'text', 'text', 'image'],
         )
-        self.assertEqual(user['content'][0]['text'], '<@ann> [ts=2] hi @aj')
+        # The thread starts with the bot, so its post stays as context.
         self.assertEqual(
-            user['content'][1]['text'], '<@Bob B> [ts=3] see @ann'
+            user['content'][0]['text'], '<bot:aj UBOT> [ts=1] hello'
+        )
+        self.assertEqual(user['content'][1]['text'], '<@ann> [ts=2] hi @aj')
+        self.assertEqual(
+            user['content'][2]['text'], '<@Bob B> [ts=3] see @ann'
         )
         self.assertEqual(
             assistant,
@@ -401,12 +405,49 @@ class ThreadTestCase(unittest.IsolatedAsyncioTestCase):
         ]
         messages, _ = await self._thread(replies, 2)
         self.assertEqual(messages, expected)
-        # The window starts with an assistant turn, which is removed.
+        # The window starts with a bot post. It stays, in the user turn.
         messages, _ = await self._thread(replies, 3)
-        self.assertEqual(messages, expected)
+        self.assertEqual(
+            messages[0]['content'],
+            '<bot:UBOT UBOT> [ts=2] two\n\n<@U1> [ts=3] three',
+        )
+        self.assertEqual(messages[1:], expected[1:])
         messages, slack = await self._thread(replies, 0)
         self.assertEqual(messages, [])
         self.assertEqual(slack.calls, [])
+
+    async def test_leading_bot_posts_and_app_users(self) -> None:
+        replies = [
+            {
+                'user': 'UBOT',
+                'bot_id': 'BBOT',
+                'bot_profile': {'name': 'aj'},
+                'text': 'Daily report',
+                'ts': '1',
+            },
+            {
+                'user': 'UAPP',
+                'bot_id': 'BAPP',
+                'bot_profile': {'name': 'Front'},
+                'text': 'New ticket',
+                'ts': '2',
+            },
+            {'user': 'UBOT', 'text': 'answer', 'ts': '3'},
+        ]
+        messages, _ = await self._thread(replies, 50)
+        self.assertEqual(
+            messages,
+            [
+                {
+                    'role': 'user',
+                    'content': (
+                        '<bot:aj UBOT> [ts=1] Daily report\n\n'
+                        '<bot:Front UAPP> [ts=2] New ticket'
+                    ),
+                },
+                {'role': 'assistant', 'content': 'answer'},
+            ],
+        )
 
     async def test_thread_broadcast_is_kept(self) -> None:
         replies = [

@@ -498,6 +498,10 @@ Anthropic-format messages:
 - Gives the bot's messages the `assistant` role and all other messages
   the `user` role. It merges turns with the same role that follow each
   other.
+- The API needs a user turn first. The bot's posts before the first
+  post of someone else (for example, a thread that the bot started)
+  are kept as bot posts in that user turn, so the model sees them.
+  Their files become content blocks, as in other user turns.
 - Files in the bot's own messages are not put in an `assistant` turn,
   because the API accepts image and document blocks only in user
   turns. Ingest replaces them with a short text note.
@@ -508,9 +512,10 @@ Anthropic-format messages:
   `name_of` raises, the raw user ID is the name.
 - Downloads files and turns them into content blocks.
 - Keeps `bot_message` posts from integrations and webhooks. A post
-  without a `user` gets the header `<bot:NAME BOT_ID>`, so it cannot
-  look like a person. NAME comes from `bot_profile.name` or `username`
-  (a webhook can set any username) and keeps only safe characters.
+  without a `user`, or with a `bot_id`, gets the header
+  `<bot:NAME ID>`, so it cannot look like a person. NAME comes from
+  `bot_profile.name` or `username` (a webhook can set any username)
+  and keeps only safe characters.
 - Labels a link preview (an attachment with `from_url`) as not written
   by the author.
 - Adds the text of legacy `attachments` (pretext, title, text, fields,
