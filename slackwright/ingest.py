@@ -223,27 +223,30 @@ async def download(
 
 
 async def file_blocks(
-    client: httpx.AsyncClient, files: list[dict[str, typing.Any]]
+    client: httpx.AsyncClient,
+    files: list[dict[str, typing.Any]],
+    max_bytes: int = MAX_FILE_BYTES,
 ) -> list[ContentBlock]:
     """Download a message's files and return them as content blocks.
 
     Downloads run at the same time, at most :data:`DOWNLOAD_CONCURRENCY`
-    at once, because each file can use up to :data:`MAX_FILE_BYTES` of
-    memory. An image uses its 720-pixel thumbnail when Slack has one,
-    because it is smaller and the model sees enough in it. A file that
-    is stored outside Slack (for example, a Google Doc) becomes a note
-    that tells the model to ask for an upload. Files that fail to
-    download are left out.
+    at once, because each file can use up to ``max_bytes`` of memory.
+    A larger file becomes an error text block. An image uses its
+    720-pixel thumbnail when Slack has one, because it is smaller and
+    the model sees enough in it. A file that is stored outside Slack
+    (for example, a Google Doc) becomes a note that tells the model to
+    ask for an upload. Files that fail to download are left out.
 
     """
     blocks = await _gather(
-        [_file_block(client, item) for item in files], DOWNLOAD_CONCURRENCY
+        [_file_block(client, item, max_bytes) for item in files],
+        DOWNLOAD_CONCURRENCY,
     )
     return [block for block in blocks if block is not None]
 
 
 async def _file_block(
-    client: httpx.AsyncClient, item: dict[str, typing.Any]
+    client: httpx.AsyncClient, item: dict[str, typing.Any], max_bytes: int
 ) -> ContentBlock | None:
     """Return the content block for one file, or ``None``."""
     if item.get('is_external'):
@@ -259,7 +262,7 @@ async def _file_block(
     url = item.get('url_private_download') or item.get('url_private')
     if (item.get('mimetype') or '').startswith('image/'):
         url = item.get('thumb_720') or url
-    return await download(client, url) if url else None
+    return await download(client, url, max_bytes) if url else None
 
 
 async def display_name(
@@ -343,6 +346,10 @@ async def to_messages(
     files_client: httpx.AsyncClient,
     messages: list[dict[str, typing.Any]],
     bot_user_id: str,
+    *,
+    name_of: collections.abc.Callable[[str], collections.abc.Awaitable[str]]
+    | None = None,
+    max_bytes: int = MAX_FILE_BYTES,
 ) -> list[Message]:
     """Convert Slack messages (oldest first) to Anthropic messages.
 
@@ -350,6 +357,13 @@ async def to_messages(
     same role that follow each other are merged. Files in the bot's
     own messages become a text note, because the API accepts image
     and document blocks only in user turns.
+
+    Args:
+        name_of: ``async name_of(user_id)`` returns a display name.
+            A bot that keeps its own user cache passes it, so that the
+            names do not come from ``users.info`` on each call.
+        max_bytes: The largest file to download, see
+            :func:`file_blocks`.
 
     """
     # The bot's own blocks repeat its text, so only its text is used.
@@ -374,10 +388,15 @@ async def to_messages(
         for _, _, raw in kept
         for match in _MENTION_RE.finditer(raw)
     }
-    await _gather(
-        [display_name(slack, user_id, cache) for user_id in user_ids],
-        NAME_CONCURRENCY,
-    )
+    if name_of is None:
+        await _gather(
+            [display_name(slack, user_id, cache) for user_id in user_ids],
+            NAME_CONCURRENCY,
+        )
+    else:
+        ids = list(user_ids)
+        found = await _gather([name_of(i) for i in ids], NAME_CONCURRENCY)
+        cache.update(zip(ids, found, strict=True))
     turns: list[tuple[str, list[ContentBlock]]] = []
     for message, author, raw in kept:
         text = (await replace_mentions(slack, raw, cache)).strip()
@@ -390,7 +409,7 @@ async def to_messages(
             content = [text_block(joined)] if joined else []
         else:
             role = 'user'
-            blocks = await file_blocks(files_client, files) if files else []
+            blocks = await file_blocks(files_client, files, max_bytes)
             if not text and not blocks:
                 continue
             if message.get('user'):
