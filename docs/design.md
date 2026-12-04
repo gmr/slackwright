@@ -502,8 +502,10 @@ Anthropic-format messages:
   because the API accepts image and document blocks only in user
   turns. Ingest replaces them with a short text note.
 - Replaces `<@U123>` with display names (cached). A bot that already
-  has a user cache passes `name_of`, so names do not come from
-  `users.info` on each call.
+  has a user cache calls `replies()`, then
+  `to_messages(..., name_of=...)`, so names do not come from
+  `users.info` on each call. `thread()` does not accept `name_of`. If
+  `name_of` raises, the raw user ID is the name.
 - Downloads files and turns them into content blocks.
 - Keeps `bot_message` posts from integrations and webhooks. A post
   without a `user` gets the header `<bot:NAME BOT_ID>`, so it cannot

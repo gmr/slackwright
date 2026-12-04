@@ -214,7 +214,7 @@ async def download(
                 if len(data) > max_bytes:
                     return text_block(
                         f'ERROR: the file is larger than the maximum of '
-                        f'{max_bytes // (1024 * 1024)} MB.'
+                        f'{max_bytes:,} bytes.'
                     )
     except (httpx.HTTPError, httpx.InvalidURL) as error:
         LOGGER.warning('Failed to download Slack file %s: %s', url, error)
@@ -361,7 +361,8 @@ async def to_messages(
     Args:
         name_of: ``async name_of(user_id)`` returns a display name.
             A bot that keeps its own user cache passes it, so that the
-            names do not come from ``users.info`` on each call.
+            names do not come from ``users.info`` on each call. If it
+            raises, the raw user ID is the name.
         max_bytes: The largest file to download, see
             :func:`file_blocks`.
 
@@ -394,8 +395,17 @@ async def to_messages(
             NAME_CONCURRENCY,
         )
     else:
+        resolver = name_of
+
+        async def resolve(user_id: str) -> str:
+            try:
+                return await resolver(user_id)
+            except Exception:  # noqa: BLE001 - a missing name must not fail
+                LOGGER.warning('Failed to get the display name of %s', user_id)
+                return user_id
+
         ids = list(user_ids)
-        found = await _gather([name_of(i) for i in ids], NAME_CONCURRENCY)
+        found = await _gather([resolve(i) for i in ids], NAME_CONCURRENCY)
         cache.update(zip(ids, found, strict=True))
     turns: list[tuple[str, list[ContentBlock]]] = []
     for message, author, raw in kept:

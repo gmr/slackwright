@@ -523,4 +523,18 @@ class ToMessagesTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(asked), ['U1', 'U2'])
         content = result[0]['content']
         self.assertTrue(content.startswith('<@ann> [ts=1] hi @bob\n\n'))
-        self.assertIn('larger than the maximum of 0 MB', content)
+        self.assertIn('larger than the maximum of 1,024 bytes', content)
+
+    async def test_name_of_raises(self) -> None:
+        async def name_of(user_id: str) -> str:
+            if user_id == 'U2':
+                raise KeyError(user_id)
+            return 'ann'
+
+        messages = [{'user': 'U1', 'text': 'hi <@U2>', 'ts': '1'}]
+        async with fake_slack.FakeSlack() as slack:
+            async with httpx.AsyncClient() as client:
+                result = await ingest.to_messages(
+                    slack.client, client, messages, 'UBOT', name_of=name_of
+                )
+        self.assertEqual(result[0]['content'], '<@ann> [ts=1] hi @U2')
