@@ -133,7 +133,7 @@ and tool definitions are plain dicts with `TypedDict` types.
 toolkit = slackwright.Toolkit(
     client,                     # slack_sdk AsyncWebClient
     channel_id='C123',
-    thread_ts='1700000000.000100',
+    thread_ts='1700000000.000100',  # None: top level of the channel
     user_id='U123',             # the user the agent acts for
     team_id='T123',
     forms=form_runtime,         # optional; enables slack_create_form
@@ -141,6 +141,7 @@ toolkit = slackwright.Toolkit(
     max_posts=5,                # writes per Toolkit (per turn)
     max_forms=1,                # forms per Toolkit (per turn)
     canvases=False,             # True adds the three canvas tools
+    on_canvas_read=None,        # optional async (markdown) -> markdown
 )
 
 toolkit.anthropic()             # list of {'name', 'description', 'input_schema'}
@@ -167,6 +168,12 @@ and call again. `is_error` maps to the `is_error` flag of an Anthropic
 | `slack_canvas_create` | `title`, `markdown`, `channel_canvas: bool` | `canvas_id` |
 | `slack_canvas_edit` | `canvas_id`, `operation`, `markdown`, `section_contains` (required for `replace`, `delete`, `insert_after`, `insert_before`) | `ok` |
 | `slack_canvas_read` | `canvas_id` | `markdown` |
+
+`canvas_id` is a canvas ID (`F...`) or a canvas link, such as
+`https://example.slack.com/docs/T123/F123` or `<url|label>`.
+`on_canvas_read` lets a bot change the content before the tool returns
+it, for example to add the text of a huddle transcript that the canvas
+links to.
 
 The `slack_post_markdown` description tells the agent to use it only
 for content that is separate from its final answer, because the bot
