@@ -566,6 +566,8 @@ class FeatureCallTestCase(unittest.IsolatedAsyncioTestCase):
             'https://example.com/x',
             'https://example.com/docs/T1/F5',
             'notes /docs/T1/F5',
+            'https://example.slack.com/docs/T1?next=/F5',
+            '<F5|Doc>',
         ):
             bad = await kit.call('slack_canvas_read', {'canvas_id': ref})
             self.assertTrue(bad.is_error, ref)

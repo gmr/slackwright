@@ -62,7 +62,7 @@ CANVAS_READ_LIMIT = 100_000
 
 _CANVAS_ID = r'^F[A-Z0-9]+$'
 _CANVAS_LINK = re.compile(
-    r'https://[A-Za-z0-9.-]+\.slack\.com/docs/[^/]+/(F[A-Z0-9]+)/?'
+    r'https://[A-Za-z0-9.-]+\.slack\.com/docs/[^/?#\s]+/(F[A-Z0-9]+)/?'
     r'(?:[?#]\S*)?'
 )
 
@@ -76,9 +76,10 @@ def _canvas_id(value: typing.Any) -> typing.Any:
     if not isinstance(value, str):
         return value
     value = value.strip()
+    url = value
     if value.startswith('<') and value.endswith('>'):
-        value = value[1:-1].split('|', 1)[0]
-    match = _CANVAS_LINK.fullmatch(value)
+        url = value[1:-1].split('|', 1)[0]
+    match = _CANVAS_LINK.fullmatch(url)
     return match.group(1) if match else value
 
 
