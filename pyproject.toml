@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slackwright"
-version = "0.5.0"
+version = "0.6.0"
 description = "Building blocks for AI agents that live in Slack"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -17,6 +17,7 @@ import collections.abc
 import dataclasses
 import json
 import logging
+import re
 import typing
 
 import aiohttp
@@ -30,6 +31,9 @@ LOGGER = logging.getLogger(__name__)
 
 CanPost = collections.abc.Callable[[str, str], collections.abc.Awaitable[bool]]
 """``async can_post(channel_id, user_id) -> bool``."""
+
+OnCanvasRead = collections.abc.Callable[[str], collections.abc.Awaitable[str]]
+"""``async on_canvas_read(markdown) -> markdown``."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -57,6 +61,36 @@ CANVAS_READ_LIMIT = 100_000
 """Characters of canvas content that ``slack_canvas_read`` returns."""
 
 _CANVAS_ID = r'^F[A-Z0-9]+$'
+_CANVAS_LINK = re.compile(
+    r'https://[A-Za-z0-9.-]+\.slack\.com/docs/[^/?#\s]+/(F[A-Z0-9]+)/?'
+    r'(?:[?#]\S*)?'
+)
+
+
+def _canvas_id(value: typing.Any) -> typing.Any:
+    """Return the canvas ID of a permalink or a ``<url|label>`` link.
+
+    Other values are returned stripped, for the pattern check.
+
+    """
+    if not isinstance(value, str):
+        return value
+    value = value.strip()
+    url = value
+    if value.startswith('<') and value.endswith('>'):
+        url = value[1:-1].split('|', 1)[0]
+    match = _CANVAS_LINK.fullmatch(url)
+    return match.group(1) if match else value
+
+
+CanvasId = typing.Annotated[
+    str,
+    pydantic.BeforeValidator(_canvas_id),
+    pydantic.Field(
+        pattern=_CANVAS_ID,
+        description='The canvas ID (F...) or the canvas link.',
+    ),
+]
 
 
 class _Base(pydantic.BaseModel):
@@ -120,9 +154,7 @@ class CanvasCreateInput(_Input):
 
 
 class CanvasEditInput(_Base):
-    canvas_id: str = pydantic.Field(
-        pattern=_CANVAS_ID, description='The canvas ID (F...).'
-    )
+    canvas_id: CanvasId
     operation: canvas.Operation = pydantic.Field(
         description=(
             'insert_at_start, insert_at_end, insert_after, '
@@ -155,9 +187,7 @@ class CanvasEditInput(_Base):
 
 
 class CanvasReadInput(_Base):
-    canvas_id: str = pydantic.Field(
-        pattern=_CANVAS_ID, description='The canvas ID (F...).'
-    )
+    canvas_id: CanvasId
 
 
 @dataclasses.dataclass(frozen=True)
@@ -177,7 +207,9 @@ class Toolkit:
     Args:
         slack: A ``slack_sdk`` ``AsyncWebClient``.
         channel_id: The channel the agent works in.
-        thread_ts: The thread the agent replies in.
+        thread_ts: The thread the agent replies in. ``None`` posts at
+            the top level of the channel, for example for a scheduled
+            run that has no thread.
         user_id: The user the agent acts for.
         can_post: Optional ``async can_post(channel_id, user_id)``.
             When it is set, the tools accept a ``channel_id`` and post
@@ -191,6 +223,10 @@ class Toolkit:
         canvases: ``True`` makes the canvas tools available. The bot
             needs the ``canvases:read``, ``canvases:write``, and
             ``files:read`` scopes.
+        on_canvas_read: Optional ``async on_canvas_read(markdown)``
+            that changes the content of a canvas before
+            ``slack_canvas_read`` returns it, for example to add the
+            text of a linked file.
         allow_broadcasts: When ``False`` (the default), the tools
             change ``<!channel>``, ``<!here>``, ``<!everyone>``, and
             user group mentions in agent text to plain text. See
@@ -203,7 +239,7 @@ class Toolkit:
         slack: typing.Any,
         *,
         channel_id: str,
-        thread_ts: str,
+        thread_ts: str | None,
         user_id: str,
         can_post: CanPost | None = None,
         max_posts: int = 5,
@@ -211,6 +247,7 @@ class Toolkit:
         forms: forms.Runtime | None = None,
         max_forms: int = 1,
         canvases: bool = False,
+        on_canvas_read: OnCanvasRead | None = None,
     ) -> None:
         self._slack = slack
         self._channel_id = channel_id
@@ -222,6 +259,7 @@ class Toolkit:
         self._forms = forms
         self._max_forms = max_forms
         self._canvases = canvases
+        self._on_canvas_read = on_canvas_read
         self._posts = 0
         self._form_count = 0
         self._allowed_canvases: set[str] = set()
@@ -434,6 +472,8 @@ class Toolkit:
     ) -> ToolResult:
         await self._check_canvas(values.canvas_id)
         content = await canvas.read(self._slack, values.canvas_id)
+        if self._on_canvas_read is not None:
+            content = await self._on_canvas_read(content)
         return ToolResult.ok(
             markdown=content[:CANVAS_READ_LIMIT],
             truncated=len(content) > CANVAS_READ_LIMIT,

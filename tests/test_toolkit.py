@@ -90,6 +90,17 @@ class CallTestCase(unittest.IsolatedAsyncioTestCase):
             [{'channel': 'C1', 'thread_ts': '1.0', 'markdown_text': '**hi**'}],
         )
 
+    async def test_post_markdown_without_thread(self) -> None:
+        kit = toolkit.Toolkit(
+            self.slack.client, channel_id='C1', thread_ts=None, user_id='U1'
+        )
+        result = await kit.call('slack_post_markdown', {'text': 'hi'})
+        self.assertFalse(result.is_error, result.text)
+        self.assertEqual(
+            self.slack.payloads('chat.postMessage'),
+            [{'channel': 'C1', 'markdown_text': 'hi'}],
+        )
+
     async def test_post_blocks(self) -> None:
         result = await self._kit().call(
             'slack_post_blocks',
@@ -526,3 +537,38 @@ class FeatureCallTestCase(unittest.IsolatedAsyncioTestCase):
             result = await kit.call('slack_canvas_read', {'canvas_id': 'F4'})
             self.assertFalse(result.is_error, result.text)
         self.assertEqual(self.slack.methods().count('files.info'), 1)
+
+    async def test_canvas_link_and_read_hook(self) -> None:
+        self.slack.responses['files.info'] = {
+            'ok': True,
+            'file': {'channels': ['C1']},
+        }
+        self.slack.responses['canvases.getContent'] = {
+            'ok': True,
+            'content': '# Doc',
+        }
+
+        async def on_canvas_read(markdown: str) -> str:
+            return markdown + ' + transcript'
+
+        kit = self._kit(on_canvas_read=on_canvas_read)
+        for ref in (
+            'https://example.slack.com/docs/T1/F5',
+            '<https://example.slack.com/docs/T1/F5|Doc>',
+            ' F5 ',
+        ):
+            result = await kit.call('slack_canvas_read', {'canvas_id': ref})
+            self.assertEqual(
+                json.loads(result.text)['markdown'], '# Doc + transcript'
+            )
+        self.assertEqual(self.slack.payloads('files.info'), [{'file': 'F5'}])
+        for ref in (
+            'https://example.com/x',
+            'https://example.com/docs/T1/F5',
+            'notes /docs/T1/F5',
+            'https://example.slack.com/docs/T1?next=/F5',
+            '<F5|Doc>',
+        ):
+            bad = await kit.call('slack_canvas_read', {'canvas_id': ref})
+            self.assertTrue(bad.is_error, ref)
+            self.assertIn('canvas_id', bad.text)
