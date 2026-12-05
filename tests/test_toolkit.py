@@ -562,7 +562,11 @@ class FeatureCallTestCase(unittest.IsolatedAsyncioTestCase):
                 json.loads(result.text)['markdown'], '# Doc + transcript'
             )
         self.assertEqual(self.slack.payloads('files.info'), [{'file': 'F5'}])
-        bad = await kit.call(
-            'slack_canvas_read', {'canvas_id': 'https://example.com/x'}
-        )
-        self.assertIn('canvas_id', bad.text)
+        for ref in (
+            'https://example.com/x',
+            'https://example.com/docs/T1/F5',
+            'notes /docs/T1/F5',
+        ):
+            bad = await kit.call('slack_canvas_read', {'canvas_id': ref})
+            self.assertTrue(bad.is_error, ref)
+            self.assertIn('canvas_id', bad.text)

@@ -61,19 +61,25 @@ CANVAS_READ_LIMIT = 100_000
 """Characters of canvas content that ``slack_canvas_read`` returns."""
 
 _CANVAS_ID = r'^F[A-Z0-9]+$'
-_CANVAS_LINK = re.compile(r'/docs/[^/]+/(F[A-Z0-9]+)')
+_CANVAS_LINK = re.compile(
+    r'https://[A-Za-z0-9.-]+\.slack\.com/docs/[^/]+/(F[A-Z0-9]+)/?'
+    r'(?:[?#]\S*)?'
+)
 
 
 def _canvas_id(value: typing.Any) -> typing.Any:
     """Return the canvas ID of a permalink or a ``<url|label>`` link.
 
-    Other values are returned as they are, for the pattern check.
+    Other values are returned stripped, for the pattern check.
 
     """
     if not isinstance(value, str):
         return value
-    match = _CANVAS_LINK.search(value)
-    return match.group(1) if match else value.strip()
+    value = value.strip()
+    if value.startswith('<') and value.endswith('>'):
+        value = value[1:-1].split('|', 1)[0]
+    match = _CANVAS_LINK.fullmatch(value)
+    return match.group(1) if match else value
 
 
 CanvasId = typing.Annotated[
